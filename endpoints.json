@@ -1,0 +1,231 @@
+{
+ "name": "gi-societies-data-endpoints",
+ "description": "Public reverse-API endpoints for major gastroenterology/hepatology societies, mapped with Reverse API Engineer (capture+engineer) plus direct API probing, live-verified 2026-12-25. No accounts, no keys, no personal data. Public metadata/links only; login and paywalls respected.",
+ "selection_rule": "API first (WordPress REST, Drupal JSON:API, Sitefinity OData, ESGE page-JSON, RSS). HTML only where no API exists, fail-soft.",
+ "endpoints": [
+  {
+   "id": "aga-clinical-guidance",
+   "provider": "AGA",
+   "kind": "guidelines",
+   "method": "GET",
+   "url": "https://gastro.org/wp-json/wp/v2/clinical-guidance?per_page={n}&_fields=date,title,link",
+   "notes": "Custom post type, 205 items at verification. Search param works. Also ajde_events, research-awards, gi_patient_center CPTs. Taxonomies: wp/v2/topic, category_type (Guideline/Clinical Practice Update), guideline_type (Current 192 / Retired / Update in development) - RAE engineer client found these; filter guideline_type_exclude=retired."
+  },
+  {
+   "id": "aga-search-posts-feed",
+   "provider": "AGA",
+   "kind": "search/news",
+   "method": "GET",
+   "url": "https://gastro.org/wp-json/wp/v2/search?search={q}&per_page={n}",
+   "notes": "posts 1752 items; /feed/ RSS 124KB. Full wp-json index 622KB lists namespaces incl eventon/v1 (its /events route 404s; use ajde_events CPT)."
+  },
+  {
+   "id": "acg-search-feed",
+   "provider": "ACG",
+   "kind": "search/news",
+   "method": "GET",
+   "url": "https://gi.org/wp-json/wp/v2/search?search={q}&per_page={n}",
+   "notes": "TRAP: wp/v2/posts, pages, categories, types all 401 anonymous; search + /feed/ RSS (220KB) are open. tribe/events/v1/events open but total=0 upcoming at verification. wp-sitemap.xml open (200 both VMs), oembed open, tribe venues open. 401 walls identical on Antigravity devbox - universal, not egress."
+  },
+  {
+   "id": "acg-guidelines-page",
+   "provider": "ACG",
+   "kind": "guidelines",
+   "method": "GET",
+   "url": "https://gi.org/guidelines-test/",
+   "notes": "HTML index; guideline-highlight PDFs on gi.org/acgcdn.gi.org wp-content/uploads, full texts link out to journals.lww.com/ajg. No JSON route."
+  },
+  {
+   "id": "aasld-jsonapi",
+   "provider": "AASLD",
+   "kind": "guidelines/news/events",
+   "method": "GET",
+   "url": "https://www.aasld.org/jsonapi/node/{type}?sort=-created&page[limit]={n}&fields[node--{type}]=title,created,path",
+   "notes": "Drupal 11 JSON:API fully open. Types: article, event, practice_guidelines_child, hcv_guidelines, course, journal_article (stale 2022), person. Title filter: filter[title][operator]=CONTAINS&filter[title][value]={q}. Sparse fieldsets essential (full article payload 37KB/2). Default sort is old-first; always sort=-created. Some nodes are test/sample content (course test, SAMPLE TABLE) - filter titles."
+  },
+  {
+   "id": "easl-wp",
+   "provider": "EASL",
+   "kind": "search/news",
+   "method": "GET",
+   "url": "https://easl.eu/wp-json/wp/v2/search?search={q}&per_page={n}",
+   "notes": "posts (61), pages, /feed/ RSS open. CPG list = pages?slug=clinical-practice-guidelines content links to /publication/cpg-*/ (11 CPGs); publication CPT itself is NOT REST-exposed (404)."
+  },
+  {
+   "id": "asge-odata",
+   "provider": "ASGE",
+   "kind": "guidelines/news/events/journal",
+   "method": "GET",
+   "url": "https://www.asge.org/api/default/{entity}?$select=Title,PublicationDate,UrlName,ItemDefaultUrl,DoiOrgLink&$orderby=PublicationDate desc&$top={n}",
+   "notes": "Sitefinity OData, $metadata lists 50 entity sets. Counts: practiceguidelines 131, newsitems 167, events 39, giejournalarticles 19042, technologyreviews. TRAP: $select mandatory - unselected practiceguidelines returns full Body HTML (863KB for 2). $filter=contains(Title,'{q}') works; $count=true works."
+  },
+  {
+   "id": "esge-pages",
+   "provider": "ESGE",
+   "kind": "guidelines/pages",
+   "method": "GET",
+   "url": "https://www.esge.com/api/live/pages/{slug}",
+   "notes": "AngularJS SPA; every HTML path returns the same 3016-byte shell. Page JSON tree at api/live/pages/{landing,guidelines,publications,events}; guideline links in text-prop <a href> + targetName slugs. pages/home and products 401; pages/search 400 (param shape unknown)."
+  },
+  {
+   "id": "ueg-html",
+   "provider": "UEG",
+   "kind": "news/education",
+   "method": "GET",
+   "url": "https://ueg.eu/education",
+   "notes": "SSR HTML, no wp-json/feed/sitemap (404). /ajax/getTopStories POST needs csrf-token meta. Guidelines search outsources to gutflix.eu. YELLOW."
+  },
+  {
+   "id": "bsg-sitemap",
+   "provider": "BSG",
+   "kind": "guidelines index",
+   "method": "GET",
+   "url": "https://www.bsg.org.uk/sitemap.xml",
+   "notes": "Kentico SSR. Sitemap 1029 URLs; guideline pages under /clinical-resource/*guideline*. Clinical-resource listing is HTML. YELLOW."
+  },
+  {
+   "id": "apasl-php",
+   "provider": "APASL",
+   "kind": "conferences/journal",
+   "method": "GET",
+   "url": "https://apasl.info/conferences.php",
+   "notes": "Static PHP: about/conferences/education/journal/membership .php pages, congress microsites per year. No API/feed/sitemap. YELLOW."
+  },
+  {
+   "id": "wgo-guidelines",
+   "provider": "WGO",
+   "kind": "guidelines",
+   "method": "GET",
+   "url": "https://www.worldgastroenterology.org/guidelines",
+   "notes": "SSR HTML index, ~27 global-guideline pages /guidelines/global-guidelines/{slug} + /guidelines/helicobacter-pylori. YELLOW."
+  },
+  {
+   "id": "journal-rss",
+   "provider": "Journals",
+   "kind": "journal TOC",
+   "method": "GET",
+   "url": "https://www.gastrojournal.org/current.rss",
+   "notes": "GREEN RSS: Gastroenterology, CGH, J Hepatol, Gut, UEG Journal. BLOCKED publisher feeds solved via Crossref ISSN (live 2026-12-25, Muse VM + Antigravity devbox + Gemini Task lanes): Hepatology 1527-3350 (Wiley feed 404), Endoscopy 1438-8812 (Thieme bot-wall), AJG 1572-0241 (LWW WAF intermittent 200/403). Europe PMC/PubMed backup. No circumvention."
+  },
+  {
+   "id": "crossref-journals",
+   "provider": "Crossref",
+   "kind": "journal TOC",
+   "method": "GET",
+   "url": "https://api.crossref.org/works?filter=issn:{issn}&rows={n}&sort=published&order=desc&select=title,DOI,published,container-title",
+   "notes": "Solution for blocked publisher feeds. ISSN: Hepatology 1527-3350, Endoscopy 1438-8812, AJG 1572-0241. Titles may contain newlines - collapse whitespace. Batch2 ISSN: JCC 1873-9946, JPGN 1536-4801, DEN 1443-1661, Hepatology Research 1872-034X, Clinical Endoscopy 2234-2400, Gut and Liver 2005-1212, Clin Mol Hepatol 2287-2722. Batch3 ISSN: Indian J Gastroenterol 0975-0711, JGH 1440-1746, Hepatology International 1936-0541, JGH Open 2397-9070, JCAG 2515-2092."
+  },
+  {
+   "id": "naspghan-wp",
+   "provider": "NASPGHAN",
+   "kind": "guidelines/news/search",
+   "method": "GET",
+   "url": "https://naspghan.org/wp-json/wp/v2/search?search={q}&per_page={n}",
+   "notes": "WordPress REST fully open: posts/pages/search/feed. Guideline search surfaces joint NASPGHAN guidelines."
+  },
+  {
+   "id": "hksge-wp",
+   "provider": "HKSGE",
+   "kind": "news/events/newsletter",
+   "method": "GET",
+   "url": "https://www.hksge.org/wp-json/wp/v2/{sge_events|news_letter_contents|posts}?per_page={n}&_fields=date,title,link",
+   "notes": "WordPress 6.7 REST open with CPTs sge_events, news_letter_contents, council_members. Note domain hksge.org (not .org.hk, which fails)."
+  },
+  {
+   "id": "jsge-wp",
+   "provider": "JSGE",
+   "kind": "conference/search",
+   "method": "GET",
+   "url": "https://www.jsge.or.jp/wp-json/wp/v2/{conference_post|search}?per_page={n}",
+   "notes": "WordPress REST open; posts empty, content in CPTs: conference_post (current), en_post/journal_post (stale 2023). Guideline search term: ガイドライン."
+  },
+  {
+   "id": "jges-feed-guidelines",
+   "provider": "JGES",
+   "kind": "news/guidelines",
+   "method": "GET",
+   "url": "https://www.jges.net/feed/",
+   "notes": "WordPress but REST 401 anonymous (like ACG); RSS feed + /english/publication/guideline page (DEN DOI links) open."
+  },
+  {
+   "id": "ecco-jsh-html",
+   "provider": "ECCO/JSH",
+   "kind": "guidelines index",
+   "method": "GET",
+   "url": "https://ecco-ibd.eu/publications/guidelines",
+   "notes": "ECCO Joomla HTML (guidelines/consensus/position-statements pages, no sitemap/feed). JSH static HTML guideline index at jsh.or.jp/medical/guidelines/ incl hepatitis B/C pages. YELLOW."
+  },
+  {
+   "id": "korea-china-hkasld-html",
+   "provider": "KSG/KASL/CSGE/HKASLD",
+   "kind": "index",
+   "method": "GET",
+   "url": "https://www.gastrokorea.org/bbs2/index.php?code=notice",
+   "notes": "KSG PHP bbs boards (notice/guide2/schedule codes); KASL kasl.org PHP (proxy-flaky); CSGE csge.org.cn Vue SPA shell, /api/ base in bundle, shape unmapped; HKASLD Wix sitemap index (blog/pages). KSGE society domain unresolved (ksge.or.kr is geoscience; congress ksgedays.or.kr live). YELLOW."
+  },
+  {
+   "id": "inasl-wp",
+   "provider": "INASL",
+   "kind": "guidelines/events/news",
+   "method": "GET",
+   "url": "https://inasl.org.in/wp-json/wp/v2/{clinical_guidelines|events|announcements|posts}?per_page={n}&_fields=date,title,link",
+   "notes": "WordPress REST open with clinical_guidelines CPT (HCC LI-RADS joint consensus, ALF consensus). GREEN."
+  },
+  {
+   "id": "thasl-apsde-wp",
+   "provider": "THASL/APSDE",
+   "kind": "news/events/search",
+   "method": "GET",
+   "url": "https://thasl.org/wp-json/wp/v2/{posts|tribe_events|search}",
+   "notes": "Both WordPress REST open, Tribe Events CPT. APSDE posts route proxy-flaky, search/types fine. GREEN."
+  },
+  {
+   "id": "batch3-html",
+   "provider": "ESPGHAN/GESA/WEO/CAG/AHA/ISG",
+   "kind": "index",
+   "method": "GET",
+   "url": "https://www.cag-acg.org/guideline-library.html",
+   "notes": "HTML only: ESPGHAN sitemap 214B, WEO sitemap 78KB, ISG sitemap 7.5KB, CAG guideline-library page, GESA/AHA HTML. YELLOW. Unresolved/blocked: AOCC (aocc.asia/.org proxy fail), Singapore GSS gastro.org.sg proxy fail, Thailand GAT timeout/404, ANZGITA proxy fail, TASL Cloudflare 403, HKIBD/SGE proxy fail."
+  },
+  {
+   "id": "hkibds-wp",
+   "provider": "HKIBDS",
+   "kind": "news/search",
+   "method": "GET",
+   "url": "https://hkibds.org/wp-json/wp/v2/posts?per_page={n}&_fields=date,title,link",
+   "notes": "Real domain hkibds.org (plural), WordPress REST open, active Nov 2026. GREEN, verified Muse VM normal UA."
+  },
+  {
+   "id": "blocked2-resolved",
+   "provider": "AOCC/GSS/ANZGITA/CSGE/TASL",
+   "kind": "index",
+   "method": "GET",
+   "url": "https://aocc-ibd.org/sitemap.xml",
+   "notes": "Lanes 2026-12-25 (Antigravity devbox + Gemini c_e94916b281ddf3df hash-verified): AOCC=aocc-ibd.org sitemap; GSS gastro.org.sg wp-json open from Gemini VM only, proxy-fail Muse VM, latest post 2022 stale; ANZGITA=anzgita.org sitemap 13,471B; CSGE Laravel /api/ all auth/member, only questionnaires-list anonymous (not guideline content); TASL Cloudflare 403 Muse+devbox, 200 only under Gemini VM Google-Agent identity - not reusable, BLOCKED; guessed domains aocc.asia/anzgita.org.au/hkibd.org/sge.or.kr do not exist in DNS; KSGE=gie.or.kr HTML, Clin Endosc via Crossref."
+  },
+  {
+   "id": "csge-api",
+   "provider": "CSGE",
+   "kind": "guidelines/news",
+   "method": "GET",
+   "url": "https://www.csge.org.cn/api/guide/list?page=1&per_page={n}",
+   "notes": "HAR-mapped 2026-12-25 (Firefox automation): Vue SPA -> Laravel JSON (mislabeled text/html). Anonymous: /api/guide/list (guidelines/consensus), /api/topic/news?topic=1, /api/news/recommend, /api/nav, /api/recommend-list, /api/meeting/home. Auth/member routes 401. GREEN. HAR also: ESGE api/live/{configuration,menus,layouts,localizations}, UEG my.ueg.eu/check-user + ueg.eu/ajax/getUserInfo (CSRF), ECCO Joomla com_ajax scheduler only, ESPGHAN ajaxMode getUserInfo."
+  },
+  {
+   "id": "batch4-wp",
+   "provider": "DGVS/SAGE/PTG/TGD/AEEH",
+   "kind": "guidelines/news/search",
+   "method": "GET",
+   "url": "https://www.dgvs.de/wp-json/wp/v2/guideline?per_page={n}&_fields=date,title,link",
+   "notes": "Batch4 2026-12-25: DGVS guideline/guideline-chapter CPTs GREEN; SAGE-AR/PTG-PL/TGD-TR wp search+posts GREEN (local-language guideline terms guia/wytyczne/kilavuz); AEEH-ES types open search 401. HAR capture DGVS/AEEH = SSR, har2api correctly zero API routes. Wrong/unresolved: ALEH/AMH/MGT domains are other orgs, IGA-IL bot wall, FBG-BR/SASL-ZA/CSGH-CZ/SGA-SA proxy fail, SEPD/SFED timeout, SIGE chunk error. Journals Crossref: Turk J Gastroenterol 2148-5607, Rev Esp Enferm Dig 1130-0108, Prz Gastroenterol 1895-5770."
+  },
+  {
+   "id": "batch5-wp",
+   "provider": "SPG/HSG/SRGH/VVGE",
+   "kind": "guidelines/news/search",
+   "method": "GET",
+   "url": "https://www.spg.pt/wp-json/wp/v2/search?search=guideline&per_page={n}",
+   "notes": "Batch5 2026-12-25: SPG-PT/HSG-GR/SRGH-RO (2026 IBD anaemia guideline)/VVGE-BE wp-json GREEN; OEGGH wp empty; NZSG sitemap, SGG TYPO3, IAGH/HGD HTML YELLOW; NVMDL-NL bot wall; PSG/ISG/BSGE/SOGHIN/LGE/EGE proxy fail; lgd.lt is geography society."
+  }
+ ]
+}
