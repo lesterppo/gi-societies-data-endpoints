@@ -90,9 +90,15 @@ JOURNAL_ISSN = {"hepatology": "1527-3350", "endoscopy": "1438-8812", "ajg": "157
     "revespenfermdig": "1130-0108", "turkjgastro": "2148-5607", "przgastro": "1895-5770"}
 
 def fetch(url, timeout=30):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, r.read().decode("utf-8", "replace")
+    last = None
+    for _ in range(2):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, r.read().decode("utf-8", "replace")
+        except Exception as e:
+            last = e
+    raise last
 
 def fetch_json(url):
     _, txt = fetch(url)
@@ -101,29 +107,57 @@ def fetch_json(url):
 def clean(s):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", s or ""))).strip()
 
-def item(society, title, url, date="", kind=""):
-    return {"society": society, "title": clean(title), "url": url, "date": (date or "")[:10], "kind": kind}
+def item(society, title, url, date="", kind="", text=""):
+    return {"society": society, "title": clean(title), "url": url, "date": (date or "")[:10],
+            "kind": kind, "text": clean(text), "text_chars": len(clean(text))}
 
 # ---------- parsers (unit-tested offline) ----------
 def parse_wp_posts(data, society, kind="post"):
-    return [item(society, d.get("title", {}).get("rendered", ""), d.get("link", ""), d.get("date", ""), kind) for d in data]
+    return [item(society, d.get("title", {}).get("rendered", ""), d.get("link", ""), d.get("date", ""), kind,
+                 (d.get("content") or {}).get("rendered") or (d.get("excerpt") or {}).get("rendered") or "")
+            for d in data]
 
-def parse_wp_search(data, society):
-    return [item(society, d.get("title", ""), d.get("url", ""), "", d.get("subtype", "")) for d in data]
+def parse_wp_search(data, society, base=""):
+    out = []
+    for d in data:
+        it = item(society, d.get("title", ""), d.get("url", ""), "", d.get("subtype", ""))
+        it["_wp_id"], it["_wp_base"] = d.get("id"), base
+        out.append(it)
+    return out
+
+def enrich_full(rows):
+    """--full: WP search rows are metadata-only; fetch content by id/subtype."""
+    for r in rows:
+        if r["text_chars"] or not r.get("_wp_id") or not r.get("_wp_base"):
+            continue
+        subtype = r["kind"] or "posts"
+        rest = {"post": "posts", "page": "pages"}.get(subtype, subtype)
+        try:
+            d = wp(r["_wp_base"], f"{rest}/{r['_wp_id']}?_fields=content,excerpt,date")
+            r["text"] = clean((d.get("content") or {}).get("rendered") or (d.get("excerpt") or {}).get("rendered") or "")
+            r["text_chars"] = len(r["text"])
+            r["date"] = (d.get("date") or "")[:10]
+        except Exception:
+            pass
+    for r in rows:
+        r.pop("_wp_id", None); r.pop("_wp_base", None)
+    return rows
 
 def parse_jsonapi(data, society, kind):
     out = []
     for d in data.get("data", []):
         a = d.get("attributes", {})
         alias = (a.get("path") or {}).get("alias") or ""
-        out.append(item(society, a.get("title", ""), "https://www.aasld.org" + alias, a.get("created", ""), kind))
+        out.append(item(society, a.get("title", ""), "https://www.aasld.org" + alias, a.get("created", ""), kind,
+                        (a.get("body") or {}).get("value") or ""))
     return out
 
 def parse_odata(data, society, kind):
     out = []
     for d in data.get("value", []):
         url = d.get("DoiOrgLink") or ("https://www.asge.org" + (d.get("ItemDefaultUrl") or "/" + d.get("UrlName", "")))
-        out.append(item(society, d.get("Title", ""), url, d.get("PublicationDate", ""), kind))
+        out.append(item(society, d.get("Title", ""), url, d.get("PublicationDate", ""), kind,
+                        d.get("Body") or d.get("Abstract") or ""))
     return out
 
 def parse_rss(txt, society, kind="rss"):
@@ -166,7 +200,8 @@ def parse_csge(data, kind):
     rows = data.get("data") or []
     if isinstance(rows, dict): rows = rows.get("data") or []
     return [item("CSGE", r.get("title", ""), r.get("out_url") or f"https://www.csge.org.cn/#/detail/{r.get('id','')}",
-                 (r.get("created_at") or r.get("updated_at") or "")[:10], kind) for r in rows]
+                 (r.get("created_at") or r.get("updated_at") or "")[:10], kind,
+                 r.get("description") or "") for r in rows]
 
 def extract_links(txt, base, pattern):
     seen, out = set(), []
@@ -197,9 +232,14 @@ def esge_guideline_links(data):
 def wp(base, path):
     return fetch_json(base + "/wp-json/wp/v2/" + path)
 
+FULL = False
+
+def _f(fields):
+    return fields + (",content,excerpt" if FULL else "")
+
 def guidelines(soc, n):
     if soc == "aga":
-        return parse_wp_posts(wp("https://gastro.org", f"clinical-guidance?per_page={n}&_fields=date,title,link"), "AGA", "clinical-guidance")
+        return parse_wp_posts(wp("https://gastro.org", f"clinical-guidance?per_page={n}&_fields=" + _f("date,title,link") + ""), "AGA", "clinical-guidance")
     if soc == "easl":
         d = wp("https://easl.eu", "pages?slug=clinical-practice-guidelines&_fields=content")
         links = extract_links(d[0]["content"]["rendered"], "https://easl.eu", r"/publication/cpg") if d else []
@@ -210,10 +250,10 @@ def guidelines(soc, n):
         return [item("ACG", u.split("/")[-1], u, "", "guideline-pdf") for u in links[:n]]
     if soc == "aasld":
         q = urllib.parse.urlencode({"sort": "-created", "page[limit]": n,
-            "fields[node--practice_guidelines_child]": "title,created,path"})
+            "fields[node--practice_guidelines_child]": "title,created,path" + (",body" if FULL else "")})
         return parse_jsonapi(fetch_json("https://www.aasld.org/jsonapi/node/practice_guidelines_child?" + q), "AASLD", "practice-guideline")
     if soc == "asge":
-        q = urllib.parse.urlencode({"$select": "Title,PublicationDate,UrlName,ItemDefaultUrl,DoiOrgLink",
+        q = urllib.parse.urlencode({"$select": "Title,PublicationDate,UrlName,ItemDefaultUrl,DoiOrgLink" + (",Body,Abstract" if FULL else ""),
             "$orderby": "PublicationDate desc", "$top": n})
         return parse_odata(fetch_json("https://www.asge.org/api/default/practiceguidelines?" + q), "ASGE", "practice-guideline")
     if soc == "esge":
@@ -225,9 +265,9 @@ def guidelines(soc, n):
         return [item("WGO", u.rstrip("/").split("/")[-1].replace("-", " "), u, "", "global-guideline") for u in links[:n]]
     if soc in ("naspghan", "jsge"):
         q = "guideline" if soc == "naspghan" else "ガイドライン"
-        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": q, "per_page": n})), soc.upper())
+        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": q, "per_page": n})), soc.upper(), WP_BASE[soc])
     if soc == "hksge":
-        return parse_wp_posts(wp(WP_BASE[soc], f"news_letter_contents?per_page={n}&_fields=date,title,link"), "HKSGE", "newsletter")
+        return parse_wp_posts(wp(WP_BASE[soc], f"news_letter_contents?per_page={n}&_fields=" + _f("date,title,link") + ""), "HKSGE", "newsletter")
     if soc == "jges":
         _, txt = fetch("https://www.jges.net/english/publication/guideline")
         links = extract_links(txt, "https://www.jges.net", r"doi\.org/10\.1111/den")
@@ -241,9 +281,9 @@ def guidelines(soc, n):
         links = extract_links(txt, "https://www.jsh.or.jp", r"guideline")
         return [item("JSH", u.rstrip("/").split("/")[-1].replace("_", " ").replace(".html", ""), u, "", "guideline") for u in links[:n]]
     if soc == "inasl":
-        return parse_wp_posts(wp(WP_BASE[soc], f"clinical_guidelines?per_page={n}&_fields=date,title,link"), "INASL", "guideline")
+        return parse_wp_posts(wp(WP_BASE[soc], f"clinical_guidelines?per_page={n}&_fields=" + _f("date,title,link") + ""), "INASL", "guideline")
     if soc in ("thasl", "apsde"):
-        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": "guideline", "per_page": n})), soc.upper())
+        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": "guideline", "per_page": n})), soc.upper(), WP_BASE[soc])
     if soc == "cag":
         _, txt = fetch("https://www.cag-acg.org/")
         links = extract_links(txt, "https://www.cag-acg.org", r"guideline")
@@ -251,11 +291,11 @@ def guidelines(soc, n):
     if soc == "csge":
         return parse_csge(fetch_json(f"https://www.csge.org.cn/api/guide/list?page=1&per_page={n}"), "guideline")
     if soc == "dgvs":
-        return parse_wp_posts(wp(WP_BASE[soc], f"guideline?per_page={n}&_fields=date,title,link"), "DGVS", "guideline")
+        return parse_wp_posts(wp(WP_BASE[soc], f"guideline?per_page={n}&_fields=" + _f("date,title,link") + ""), "DGVS", "guideline")
     if soc in ("sage", "ptg", "tgd", "spg", "hsg", "srgh", "vvge"):
         q = {"sage": "guia", "ptg": "wytyczne", "tgd": "kilavuz", "spg": "guideline",
              "hsg": "guideline", "srgh": "ghid", "vvge": "richtlijn"}[soc]
-        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": q, "per_page": n})), soc.upper())
+        return parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": q, "per_page": n})), soc.upper(), WP_BASE[soc])
     if soc == "bsg":
         _, txt = fetch("https://www.bsg.org.uk/sitemap.xml")
         urls = [u for u in re.findall(r"<loc>([^<]+)</loc>", txt) if "guideline" in u.lower()]
@@ -265,21 +305,21 @@ def guidelines(soc, n):
 def news(soc, n):
     if soc in ("aga", "easl"):
         base = "https://gastro.org" if soc == "aga" else "https://easl.eu"
-        return parse_wp_posts(wp(base, f"posts?per_page={n}&_fields=date,title,link"), soc.upper(), "news")
+        return parse_wp_posts(wp(base, f"posts?per_page={n}&_fields=" + _f("date,title,link") + ""), soc.upper(), "news")
     if soc in ("naspghan", "hksge", "inasl", "thasl", "apsde", "hkibds", "gss", "sage", "tgd", "spg", "hsg", "vvge"):
-        return parse_wp_posts(wp(WP_BASE[soc], f"posts?per_page={n}&_fields=date,title,link"), soc.upper(), "news")
+        return parse_wp_posts(wp(WP_BASE[soc], f"posts?per_page={n}&_fields=" + _f("date,title,link") + ""), soc.upper(), "news")
     if soc == "csge":
         return parse_csge(fetch_json(f"https://www.csge.org.cn/api/topic/news?page=1&per_page={n}&topic=1"), "news")
     if soc == "jges":
         _, txt = fetch("https://www.jges.net/feed/")
         return parse_rss(txt, "JGES", "news")[:n]
     if soc == "jsge":
-        return parse_wp_posts(wp(WP_BASE[soc], f"conference_post?per_page={n}&_fields=date,title,link"), "JSGE", "conference")
+        return parse_wp_posts(wp(WP_BASE[soc], f"conference_post?per_page={n}&_fields=" + _f("date,title,link") + ""), "JSGE", "conference")
     if soc == "acg":
         _, txt = fetch("https://gi.org/feed/")
         return parse_rss(txt, "ACG", "news")[:n]
     if soc == "aasld":
-        q = urllib.parse.urlencode({"sort": "-created", "page[limit]": n, "fields[node--article]": "title,created,path"})
+        q = urllib.parse.urlencode({"sort": "-created", "page[limit]": n, "fields[node--article]": "title,created,path" + (",body" if FULL else "")})
         return parse_jsonapi(fetch_json("https://www.aasld.org/jsonapi/node/article?" + q), "AASLD", "news")
     if soc == "asge":
         q = urllib.parse.urlencode({"$select": "Title,PublicationDate,UrlName,ItemDefaultUrl",
@@ -289,7 +329,7 @@ def news(soc, n):
 
 def events(soc, n):
     if soc == "aga":
-        return parse_wp_posts(wp("https://gastro.org", f"ajde_events?per_page={n}&_fields=date,title,link"), "AGA", "event")
+        return parse_wp_posts(wp("https://gastro.org", f"ajde_events?per_page={n}&_fields=" + _f("date,title,link") + ""), "AGA", "event")
     if soc == "acg":
         d = fetch_json(f"https://gi.org/wp-json/tribe/events/v1/events?per_page={n}")
         return [item("ACG", e.get("title", ""), e.get("url", ""), e.get("start_date", ""), "event") for e in d.get("events", [])]
@@ -301,13 +341,13 @@ def events(soc, n):
             "$orderby": "PublicationDate desc", "$top": n})
         return parse_odata(fetch_json("https://www.asge.org/api/default/events?" + q), "ASGE", "event")
     if soc == "hksge":
-        return parse_wp_posts(wp(WP_BASE[soc], f"sge_events?per_page={n}&_fields=date,title,link"), "HKSGE", "event")
+        return parse_wp_posts(wp(WP_BASE[soc], f"sge_events?per_page={n}&_fields=" + _f("date,title,link") + ""), "HKSGE", "event")
     if soc == "inasl":
-        return parse_wp_posts(wp(WP_BASE[soc], f"events?per_page={n}&_fields=date,title,link"), "INASL", "event")
+        return parse_wp_posts(wp(WP_BASE[soc], f"events?per_page={n}&_fields=" + _f("date,title,link") + ""), "INASL", "event")
     if soc in ("thasl", "apsde"):
-        return parse_wp_posts(wp(WP_BASE[soc], f"tribe_events?per_page={n}&_fields=date,title,link"), soc.upper(), "event")
+        return parse_wp_posts(wp(WP_BASE[soc], f"tribe_events?per_page={n}&_fields=" + _f("date,title,link") + ""), soc.upper(), "event")
     if soc == "jsge":
-        return parse_wp_posts(wp(WP_BASE[soc], f"conference_post?per_page={n}&_fields=date,title,link"), "JSGE", "conference")
+        return parse_wp_posts(wp(WP_BASE[soc], f"conference_post?per_page={n}&_fields=" + _f("date,title,link") + ""), "JSGE", "conference")
     if soc == "esge":
         d = fetch_json("https://www.esge.com/api/live/pages/events")
         return [item("ESGE", d.get("displayTitle") or d.get("title", "Events"), "https://www.esge.com/events", "", "events-page")]
@@ -318,14 +358,14 @@ def search(query, socs, n):
     for soc in socs:
         try:
             if soc in WP_BASE:
-                out += parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": query, "per_page": n})), soc.upper())
+                out += parse_wp_search(wp(WP_BASE[soc], "search?" + urllib.parse.urlencode({"search": query, "per_page": n})), soc.upper(), WP_BASE[soc])
             elif soc == "aasld":
                 q = urllib.parse.urlencode({"filter[title][operator]": "CONTAINS", "filter[title][value]": query, "sort": "-created",
-                    "page[limit]": n, "fields[node--article]": "title,created,path"})
+                    "page[limit]": n, "fields[node--article]": "title,created,path" + (",body" if FULL else "")})
                 out += parse_jsonapi(fetch_json("https://www.aasld.org/jsonapi/node/article?" + q), "AASLD", "article")
             elif soc == "asge":
                 q = urllib.parse.urlencode({"$filter": f"contains(Title,'{query.replace(chr(39), chr(39)*2)}')",
-                    "$select": "Title,PublicationDate,UrlName,ItemDefaultUrl,DoiOrgLink", "$top": n})
+                    "$select": "Title,PublicationDate,UrlName,ItemDefaultUrl,DoiOrgLink" + (",Body,Abstract" if FULL else ""), "$top": n})
                 out += parse_odata(fetch_json("https://www.asge.org/api/default/practiceguidelines?" + q), "ASGE", "practice-guideline")
         except Exception as e:
             print(f"# {soc} search failed: {type(e).__name__} {e}", file=sys.stderr)
@@ -338,7 +378,9 @@ def main():
     ap.add_argument("--society", default="", help="comma list, e.g. aga,easl (default: all supported)")
     ap.add_argument("-n", type=int, default=10)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--full", action="store_true", help="fetch full text/body where the API exposes it")
     a = ap.parse_args()
+    global FULL; FULL = a.full
     if a.cmd == "societies":
         rows = [item(v[0], v[1], v[2], "", v[3]) for v in SOCIETIES.values()]
     elif a.cmd == "journals":
@@ -366,6 +408,8 @@ def main():
         for soc in socs:
             try:
                 rows += fn(soc, a.n)
+                if a.full:
+                    rows = enrich_full(rows)
             except Exception as e:
                 print(f"# {soc} {a.cmd} failed: {type(e).__name__} {e}", file=sys.stderr)
     if a.json:
@@ -373,6 +417,8 @@ def main():
     else:
         for r in rows:
             print(f"[{r['society']}] {r['date']} {r['title']}\n    {r['url']}")
+            if a.full:
+                print(f"    text_chars={r['text_chars']} :: {r['text'][:300]}")
         print(f"# {len(rows)} items", file=sys.stderr)
 
 if __name__ == "__main__":

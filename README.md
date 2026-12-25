@@ -43,3 +43,12 @@ Batch 3 (2026-12-25): INASL/THASL/APSDE WordPress REST GREEN
 HTML/sitemap; AOCC/GSS/GAT/ANZGITA/HKIBD unresolved, TASL Cloudflare 403.
 Journals via Crossref add Indian J Gastroenterol, JGH, Hepatology
 International, JGH Open, JCAG.
+
+`--full` fetches full text/body where the API exposes it (WP
+content.rendered incl. search-ID enrichment, AASLD body, ASGE
+Body/Abstract, CSGE description). Extensive live test 2026-12-25:
+ASGE true full guideline text 127k-246k chars/item; HKSGE newsletters
+33k-49k; AGA guidance 1.1k-4.2k; NASPGHAN/SAGE/PTG/HSG/JSGE/SRGH
+0.1k-24k via enrichment; AASLD body ~300; CSGE description 83;
+DGVS stub 28-142; EASL CPG links metadata-only; INASL/VVGE/TGD empty
+content; ESGE IncompleteRead + APSDE disconnect (fail-soft).

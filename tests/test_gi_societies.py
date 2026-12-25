@@ -48,3 +48,13 @@ def test_csge():
     data = {"data": {"data": [{"id": 1086, "title": "指南共识", "created_at": "2024-10-31 10:00:00"}]}}
     rows = g.parse_csge(data, "guideline")
     assert rows[0]["date"] == "2024-10-31" and "1086" in rows[0]["url"]
+
+def test_full_text_parsers():
+    import gi_societies as g
+    rows = g.parse_wp_posts([{"title": {"rendered": "T"}, "link": "u", "date": "2026-01-01",
+                              "content": {"rendered": "<p>Hello guideline</p>"}}], "AGA")
+    assert rows[0]["text"] == "Hello guideline" and rows[0]["text_chars"] == 15
+    rows = g.parse_odata({"value": [{"Title": "G", "Body": "<p>Full text</p>"}]}, "ASGE", "g")
+    assert rows[0]["text"] == "Full text"
+    rows = g.parse_csge({"data": {"data": [{"title": "T", "description": "摘要"}]}}, "g")
+    assert rows[0]["text"] == "摘要"
